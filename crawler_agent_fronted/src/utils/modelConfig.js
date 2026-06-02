@@ -8,7 +8,8 @@ const TARGET_LABELS = {
 
 const REQUIRED_TARGETS = {
   json: ['crawler_agent', 'recursive_acquisition'],
-  markdown: ['crawler_agent']
+  markdown: ['crawler_agent'],
+  html: ['crawler_agent']
 }
 
 export async function fetchModelConfigs() {

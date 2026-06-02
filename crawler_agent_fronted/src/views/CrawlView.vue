@@ -16,6 +16,7 @@
         <el-select v-model="form.output_mode" style="width: 180px">
           <el-option value="json" label="JSON" />
           <el-option value="markdown" label="Markdown" />
+          <el-option value="html" label="HTML" />
         </el-select>
       </el-form-item>
       <el-form-item v-if="form.output_mode === 'json'" label="JSON结构定义">
@@ -31,6 +32,7 @@
       </el-form-item>
       <el-form-item label="存储数据库类型">
         <el-select v-model="form.storage_db_type" style="width: 180px">
+          <el-option value="" label="文件（本地输出）" />
           <el-option value="mysql" label="MySQL" />
           <el-option value="milvus" label="Milvus" />
         </el-select>
@@ -118,7 +120,8 @@ async function submit() {
   try {
     const payload = {
       ...form,
-      json_schema: jsonSchema
+      json_schema: jsonSchema,
+      storage_db_type: form.storage_db_type || null
     }
     const { data } = await api.post('/crawl/tasks', payload)
     createdTaskId.value = data.id

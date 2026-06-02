@@ -15,7 +15,10 @@ import os
 # 1. ReaderLM 本地模型初始化
 # =========================
 device = "cpu"
-model_path = "/Users/a123/.cache/huggingface/hub/models--jinaai--ReaderLM-v2/snapshots/1d07078459ee1e880a22d67387b5e683d50a6e4b"
+model_path = os.environ.get(
+    "READERLM_MODEL_PATH",
+    "/nfsdat1/home/rfchenslm/models--jinaai--ReaderLM-v2/snapshots/1d07078459ee1e880a22d67387b5e683d50a6e4b",
+)
 
 tokenizer = AutoTokenizer.from_pretrained(
     model_path,

@@ -1,5 +1,7 @@
 from datetime import datetime
-from pydantic import BaseModel, Field, HttpUrl
+from typing import Any
+
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 from app.models.enums import OutputMode, StorageConfigType, TaskStatus
 
@@ -15,6 +17,13 @@ class CrawlTaskCreate(BaseModel):
     dedup_enabled: bool = True
     dedup_scope: str = "global"
     hash_mode: str = "raw+normalized"
+
+    @field_validator("storage_db_type", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, v: Any) -> Any:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
 
 
 class CrawlTaskRead(BaseModel):

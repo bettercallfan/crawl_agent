@@ -51,12 +51,25 @@ async def collect_pages(
     return sanitized
 
 
+__all__ = ["collect_pages", "collect_pages_sync", "extract_html", "extract_markdown", "extract_json"]
+
+
 def collect_pages_sync(
     query: str,
     portal_url: str,
     model_config: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     return asyncio.run(collect_pages(query=query, portal_url=portal_url, model_config=model_config))
+
+
+def extract_html(url: str, html: str) -> dict[str, Any]:
+    return {
+        "result_type": "html",
+        "result_html": html,
+        "result_markdown": None,
+        "result_markdown_ocr": None,
+        "result_json": None,
+    }
 
 
 def extract_markdown(url: str, html: str) -> dict[str, Any]:

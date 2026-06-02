@@ -23,6 +23,7 @@ class ScheduleType(str, Enum):
 class OutputMode(str, Enum):
     JSON = "json"
     MARKDOWN = "markdown"
+    HTML = "html"
 
 
 class StorageConfigType(str, Enum):

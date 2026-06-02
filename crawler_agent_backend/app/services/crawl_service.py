@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -11,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
-from app.legacy_bridge.crawler_agent_bridge import collect_pages_sync, extract_json, extract_markdown
+from app.legacy_bridge.crawler_agent_bridge import collect_pages_sync, extract_html, extract_json, extract_markdown
 from app.models.enums import DuplicateReason, ModelConfigTarget, OutputMode, TaskStatus
 from app.models.schedule import ExtractionPositionCache, SiteCheckpoint, TaskEventLog
 from app.models.task import CrawlPage, CrawlResult, CrawlRun, CrawlTask
@@ -34,6 +36,29 @@ class CrawlService:
     def _build_query_signature(query: str, json_schema: dict | list | None) -> str:
         schema_text = json.dumps(json_schema, ensure_ascii=False, sort_keys=True) if json_schema is not None else ""
         return sha256_text(f"{query}\n{schema_text}")
+
+    @staticmethod
+    def _save_result_to_file(task_id: str, page_id: str, idx: int, extracted: dict) -> None:
+        output_dir = Path("outputs") / task_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        result_type = extracted.get("result_type", "unknown")
+
+        if result_type == "html" and extracted.get("result_html"):
+            file_path = output_dir / f"page_{idx + 1}.html"
+            file_path.write_text(extracted["result_html"], encoding="utf-8")
+
+        elif result_type == "markdown":
+            if extracted.get("result_markdown"):
+                file_path = output_dir / f"page_{idx + 1}.md"
+                file_path.write_text(extracted["result_markdown"], encoding="utf-8")
+            if extracted.get("result_markdown_ocr"):
+                file_path = output_dir / f"page_{idx + 1}_ocr.md"
+                file_path.write_text(extracted["result_markdown_ocr"], encoding="utf-8")
+
+        elif result_type == "json" and extracted.get("result_json"):
+            file_path = output_dir / f"page_{idx + 1}.json"
+            file_path.write_text(json.dumps(extracted["result_json"], ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _load_schedule_position_caches(self, schedule_id: str, query_signature: str) -> list[dict[str, Any]]:
         rows = self.db.scalars(
@@ -348,7 +373,9 @@ class CrawlService:
                         unchanged_count += 1
                     self.log_event(task.id, "DEDUP", f"skip duplicate page: {url} ({duplicate_reason.value})")
                 else:
-                    if task.output_mode == OutputMode.MARKDOWN:
+                    if task.output_mode == OutputMode.HTML:
+                        extracted = extract_html(url=url, html=html)
+                    elif task.output_mode == OutputMode.MARKDOWN:
                         extracted = extract_markdown(url=url, html=html)
                     else:
                         reusable_position_paths = self._find_reusable_position_paths(url, position_cache_entries)
@@ -372,27 +399,31 @@ class CrawlService:
                                     position_cache_entries=position_cache_entries,
                                 )
 
-                    result_row = CrawlResult(
-                        task_id=task.id,
-                        page_id=page_row.id,
-                        result_type=extracted["result_type"],
-                        result_json=extracted.get("result_json"),
-                        result_markdown=extracted.get("result_markdown"),
-                        result_markdown_ocr=extracted.get("result_markdown_ocr"),
-                    )
-                    self.db.add(result_row)
+                    use_file_output = not storage_db_type_override
+                    if use_file_output:
+                        self._save_result_to_file(task.id, page_row.id, idx, extracted)
+                    else:
+                        result_row = CrawlResult(
+                            task_id=task.id,
+                            page_id=page_row.id,
+                            result_type=extracted["result_type"],
+                            result_json=extracted.get("result_json"),
+                            result_markdown=extracted.get("result_markdown"),
+                            result_markdown_ocr=extracted.get("result_markdown_ocr"),
+                        )
+                        self.db.add(result_row)
 
-                    storage_service.write_to_external_storage(
-                        storage_db_type_override=storage_db_type_override,
-                        task_id=task.id,
-                        page_url=url,
-                        title=title,
-                        raw_html_hash=raw_hash,
-                        normalized_content_hash=normalized_hash,
-                        result_type=result_row.result_type,
-                        result_json=result_row.result_json,
-                        result_markdown=result_row.result_markdown,
-                    )
+                        storage_service.write_to_external_storage(
+                            storage_db_type_override=storage_db_type_override,
+                            task_id=task.id,
+                            page_url=url,
+                            title=title,
+                            raw_html_hash=raw_hash,
+                            normalized_content_hash=normalized_hash,
+                            result_type=result_row.result_type,
+                            result_json=result_row.result_json,
+                            result_markdown=result_row.result_markdown,
+                        )
                     new_count += 1
 
                 task.progress = 35 + int((idx + 1) / total_pages * 60)

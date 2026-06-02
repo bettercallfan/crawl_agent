@@ -13,6 +13,9 @@ from browser_use_agent.tool import (
     register_browser_tools,
     reset_browser_tool_state,
     set_browser_toolkit,
+    save_url,
+    _browser_evaluate_json,
+    _store_page_record,
 )
 from agentscope.formatter import OpenAIChatFormatter
 from agentscope.memory import InMemoryMemory
@@ -52,7 +55,13 @@ async def browse_page(query: str, url: str, model_config: Optional[Dict[str, str
     browser_client = StdIOStatefulClient(
         name="playwright-mcp",
         command="npx",
-        args=["@playwright/mcp@latest"],
+        args=[
+            "@playwright/mcp@latest",
+            "--browser", "chrome",
+            "--executable-path", "/nfsdat1/home/rfchenslm/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome",
+            "--no-sandbox",
+            "--isolated",
+        ],
 
     )
 
@@ -67,7 +76,7 @@ async def browse_page(query: str, url: str, model_config: Optional[Dict[str, str
 
             【硬性约束（必须遵守）】
             1) 站内限制：整个导航过程不得离开初始 URL 所属网站（同域/同站点范围内），初始 URL：{url}
-            2) **Snapshot 约束：当你需要跳转时，先梳理所有可跳转链接的 ref，所有点击/交互必须使用“最新 snapshot”中可见元素的 ref，禁止臆测 ref，当你不确定 ref 时，可以先调用 browser_snapshot 方法获取页面快照梳理各链接的 ref 后再进行点击操作
+            2) **Snapshot 约束（极其重要）**：所有点击操作必须使用 snapshot 中的 ref（形如 e15、e22），把 ref 填入 browser_click 的 element 参数。绝对禁止使用 CSS 选择器（如 .class、#id、a[href] 等）。当你需要点击时：先调用 browser_snapshot 获取最新快照 → 在快照中找到目标元素的 ref → 调用 browser_click(element=\"ref值\")
             3) 工具调用：凡是需要操作页面（点击、输入、翻页、回退、切换标签、保存 URL 等）必须调用对应工具；
                如果某一步不调用工具，必须解释“为什么不需要/无法调用”。
 
@@ -140,6 +149,7 @@ async def browse_page(query: str, url: str, model_config: Optional[Dict[str, str
             sys_prompt=custom_sys_prompt,
             max_iters=50,
             start_url=url,
+            enable_screenshots=os.environ.get("ENABLE_SCREENSHOTS", "").lower() in ("1", "true", "yes"),
         )
 
         # 初始消息
@@ -182,6 +192,25 @@ async def browse_page(query: str, url: str, model_config: Optional[Dict[str, str
 
                 for parsed_url in urls:
                     append_url_only_page(parsed_url)
+
+                # Agent 未调用 save_url，直接用 browser_evaluate 提取当前页 HTML 作为兜底
+                try:
+                    payload = await _browser_evaluate_json(
+                        """() => ({
+                            url: window.location.href || "",
+                            title: document.title || "",
+                            html: document.documentElement ? document.documentElement.outerHTML : ""
+                        })"""
+                    )
+                    if payload.get("html"):
+                        _store_page_record(
+                            url=payload.get("url", urls[0]),
+                            title=payload.get("title", ""),
+                            html=payload["html"],
+                            capture_method="fallback_on_exit",
+                        )
+                except Exception as exc:
+                    print(f"兜底 HTML 保存失败: {exc}")
 
                 return get_collected_pages()
 

@@ -35,7 +35,9 @@ _BROWSER_AGENT_REASONING_PROMPT = (
     "由于你只能看到最新网页，"
     "你必须及时总结当前状态、记录所需数据并你必须首先总结当前页面状态和 "
     "并规划你的下一步。"
-    "**重要**：每当导航到一个包含所需信息的页面时，必须使用 save_url 方法保存该页面的URL，不要将不包含用户所需信息的页面保存下来"
+    "**重要**：每当导航到一个包含所需信息的页面时，必须调用 save_url 工具保存该页面（url 参数填当前页面完整URL）。"
+    "不要只输出 URL 文本，必须调用 save_url 工具！"
+    "如果你在搜索结果页找到了相关结果，请先调用 save_url 保存搜索结果页，然后点击进入详情页再调用 save_url 保存详情页。"
 )
 
 
@@ -144,6 +146,7 @@ class BrowserAgent(ReActAgent):
         reasoning_prompt: str = _BROWSER_AGENT_REASONING_PROMPT,
         token_counter: TokenCounterBase = OpenAITokenCounter("gpt-4o"),
         max_mem_length: int = 10,
+        enable_screenshots: bool = True,
     ) -> None:
         """初始化浏览器智能体。
 
@@ -189,6 +192,7 @@ class BrowserAgent(ReActAgent):
         self.reasoning_prompt = reasoning_prompt
         self.max_memory_length = max_mem_length
         self.token_estimator = token_counter
+        self.enable_screenshots = enable_screenshots
 
         self.register_instance_hook(
             "pre_reply",
@@ -278,6 +282,19 @@ class BrowserAgent(ReActAgent):
 
         # 过滤快照数据，移除 base64 图片和冗余内容
         snapshot_str = self._filter_snapshot_text(snapshot_str)
+
+        if not self.enable_screenshots:
+            msg_observe = Msg(
+                "user",
+                content=[
+                    TextBlock(
+                        type="text",
+                        text=self.reasoning_prompt + "\n" + snapshot_str,
+                    ),
+                ],
+                role="user",
+            )
+            return msg_observe
 
         # Use a workspace-local directory to satisfy filesystem access policy.
         project_root = Path(__file__).resolve().parents[1]

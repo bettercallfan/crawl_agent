@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from openai import OpenAI
@@ -36,15 +37,21 @@ class ModelConfigService:
             raise ValueError(f"{MODEL_CONFIG_LABELS[target]}缺少 {missing_text}，请补全后再验证保存")
 
         try:
+            http_client = httpx.Client(
+                timeout=httpx.Timeout(30.0, connect=15.0),
+                limits=httpx.Limits(max_keepalive_connections=2, max_connections=5),
+                transport=httpx.HTTPTransport(retries=1),
+            )
             client = OpenAI(
                 api_key=runtime_config["api_key"],
                 base_url=runtime_config["base_url"],
+                http_client=http_client,
             )
             response = client.chat.completions.create(
                 model=runtime_config["model_name"],
                 messages=[{"role": "user", "content": "请回复 ok"}],
                 max_tokens=8,
-                timeout=20,
+                timeout=30,
             )
             if not response.choices:
                 raise ValueError("模型没有返回可用结果")
